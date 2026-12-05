@@ -228,18 +228,18 @@ export default function Title() {
             {logo ? <img src={IMG("w500", logo.file_path)} alt={title} className="mb-3 max-h-28 max-w-full object-contain drop-shadow-lg" />
               : <h1 className="mb-3 text-4xl font-black tracking-tight text-white drop-shadow-lg sm:text-5xl">{title}</h1>}
             <p className="mb-4 text-sm font-medium text-white/70">{(d.genres || []).map((g) => g.name).join(" • ")}</p>
-            <div className="mb-4 flex items-center gap-3">
+            <div className="relative mb-4 flex items-center gap-3">
               <button type="button" onClick={() => play()} className="flex items-center gap-2 rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 2.69127C5 1.93067 5.81547 1.44851 6.48192 1.81506L23.4069 11.1238C24.0977 11.5037 24.0977 12.4963 23.4069 12.8762L6.48192 22.1849C5.81546 22.5515 5 22.0693 5 21.3087V2.69127Z" /></svg>{playLabel}
               </button>
               {versions && versions.length > 1 ? (
-                <div className="relative">
+                <div>
                   <button type="button" aria-haspopup="listbox" aria-expanded={vOpen} onClick={() => setVOpen((o) => !o)} className="flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition-all duration-200 hover:border-white/25 hover:bg-white/20">
                     {versions.length} versions
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   {vOpen ? (
-                    <div role="listbox" aria-label="Versions" className="absolute left-0 top-12 z-30 w-72 max-w-[80vw] rounded-xl border border-white/10 bg-abyss-900/95 p-1.5 shadow-xl backdrop-blur-md">
+                    <div role="listbox" aria-label="Versions" className="absolute left-0 top-12 z-30 w-80 max-w-full rounded-xl border border-white/10 bg-abyss-900/95 p-1.5 shadow-xl backdrop-blur-md">
                       {ordered(versions).map((v, i) => (
                         <button key={v.id} type="button" role="option" aria-selected={i === 0} onClick={() => { setVOpen(false); pickVersion(type, id, v.id); play(undefined, undefined, undefined, { version: v.id }); }}
                           className={`flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors ${i === 0 ? "bg-white/10" : "hover:bg-white/10"}`}>
