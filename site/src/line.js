@@ -65,7 +65,7 @@ export function parseM3u(text) {
       const eps = (show.episodes[season] = show.episodes[season] || []);
       eps.push({ id: `${show.id}e${season}-${eps.length}`, season, number: se ? Number(se[2]) : eps.length + 1, title: it.name, url: ln });
     } else if (/\/movie\//i.test(ln) || FILE.test(ln)) {
-      out.movies.push({ id: `m${out.movies.length}`, kind: "movie", name: it.name, year: yearIn(it.name), rawYear: yearIn(it.name), tmdb: it.tmdb, url: ln, logo: it.logo });
+      out.movies.push({ id: `m${out.movies.length}`, kind: "movie", name: it.name, cat: it.group || "", year: yearIn(it.name), rawYear: yearIn(it.name), tmdb: it.tmdb, url: ln, logo: it.logo });
     } else {
       out.live.push({ id: `l${out.live.length}`, kind: "live", name: it.name, logo: it.logo, number: out.live.length + 1, group: it.group || "Channels", url: ln });
     }
@@ -118,10 +118,13 @@ export async function testLine(cfg) {
 }
 
 /* ---- the provider's titles, cleaned (from web/js/tmdb.js) ---- */
-const LEAD_TAG = /^\s*[[|(]?\s*[A-Za-z]{2,4}\s*[\]|)]?\s*[|:\-–]\s*/u;
-function cleanTitle(name) {
+// a line's tags in front of a name: "FR - ", "TOP - ", "FHD | ", "AMZN l ", "[EN] ", "4K-AR - ", "NF-AR- ", "MULTI-SUB | ", "4K-AR: ".
+// Uppercase only, and a colon only after a tag with a digit, so "Dune: Part Two" and "Alien: Romulus" keep their names.
+const LEAD_TAG = /^\s*[[(]?\s*[A-Z0-9]{2,6}(?:-[A-Z]{2,3})*\s*[\])]?(?:\s*\|\s*|\s*[-–]\s+|\s+l\s+|(?<=[\])])\s*)/u;
+const LEAD_CODE = /^\s*(?=[A-Z-]*\d)[A-Z0-9]{2,6}(?:-[A-Z]{2,3})*\s*:\s*/u;
+export function cleanTitle(name) {
   let s = String(name || "");
-  for (let i = 0; i < 2; i++) s = s.replace(LEAD_TAG, "");
+  for (let i = 0; i < 3; i++) s = s.replace(LEAD_TAG, "").replace(LEAD_CODE, "");
   return s.replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
     .replace(/\b(4k|uhd|fhd|hd|sd|hevc|x26[45]|h\.?26[45]|multi|vf|vo|vostfr|dub(bed)?|sub(bed)?|imax|remux|blu-?ray|web-?dl|\d{3,4}p|s\d{1,2}(e\d{1,3})?)\b/gi, " ")
     .replace(/[_.]+/g, " ").replace(/\s{2,}/g, " ").trim()
@@ -140,16 +143,18 @@ export function loadLibrary(onProgress = () => {}) {
       ({ movies, series } = await playlist());
     } else {
       onProgress("Loading films from your line…");
-      const vs = await api("get_vod_streams");
+      const [vs, vc] = await Promise.all([api("get_vod_streams"), api("get_vod_categories").catch(() => [])]);
       onProgress("Loading series from your line…");
-      const ss = await api("get_series");
-      movies = (vs || []).map((x) => ({ id: x.stream_id, kind: "movie", name: x.name, year: yearIn(x.year || x.releaseDate || x.name), ext: x.container_extension || "mp4", tmdb: Number(x.tmdb || x.tmdb_id) || 0, rawYear: x.year || String(x.releaseDate || "").slice(0, 4) }));
-      series = (ss || []).map((x) => ({ id: x.series_id, kind: "series", name: x.name, year: yearIn(x.releaseDate || x.name), tmdb: Number(x.tmdb || x.tmdb_id) || 0, rawYear: String(x.releaseDate || "").slice(0, 4) }));
+      const [ss, sc] = await Promise.all([api("get_series"), api("get_series_categories").catch(() => [])]);
+      var vcat = new Map((vc || []).map((c) => [String(c.category_id), c.category_name || ""]));
+      var scat = new Map((sc || []).map((c) => [String(c.category_id), c.category_name || ""]));
+      movies = (vs || []).map((x) => ({ id: x.stream_id, kind: "movie", name: x.name, cat: vcat.get(String(x.category_id)) || "", year: yearIn(x.year || x.releaseDate || x.name), ext: x.container_extension || "mp4", tmdb: Number(x.tmdb || x.tmdb_id) || 0, rawYear: x.year || String(x.releaseDate || "").slice(0, 4) }));
+      series = (ss || []).map((x) => ({ id: x.series_id, kind: "series", name: x.name, cat: scat.get(String(x.category_id)) || "", year: yearIn(x.releaseDate || x.name), tmdb: Number(x.tmdb || x.tmdb_id) || 0, rawYear: String(x.releaseDate || "").slice(0, 4) }));
     }
     // rawYear is the year exactly as the apps read it, so watch-party fingerprints agree (web/js/sources.js)
     const byTmdb = new Map(), byName = new Map();
     for (const it of [...movies, ...series]) {
-      if (it.tmdb) byTmdb.set(`${it.kind}|${it.tmdb}`, byTmdb.get(`${it.kind}|${it.tmdb}`) || it);
+      if (it.tmdb) { const k = `${it.kind}|${it.tmdb}`; if (!byTmdb.has(k)) byTmdb.set(k, []); byTmdb.get(k).push(it); }
       const k = `${it.kind}|${norm(cleanTitle(it.name))}`;
       if (!byName.has(k)) byName.set(k, []);
       byName.get(k).push(it);
@@ -201,20 +206,65 @@ export async function nowNext(ch) {
 }
 
 /* a TMDB title on your line, or null */
-export async function findOnLine({ type, id, title, originalTitle, year }) {
+/* ---- a title's copies: a line often has the same film several times (a 4K and an FHD file, a
+   dub, a cinema recording). Each is labelled from its name and its category's name, and ranked:
+   the film's own language (or none named) first, then the best quality; a cinema recording last. ---- */
+// a cinema recording: CAM in any case, TS/TC/HDTS only in capitals (they are words otherwise), or تصوير
+const camIn = (text) => /\b(?:cam|hdcam)\b/i.test(text) || /\b(?:HDTS|TS|TC)\b/.test(text) || /تصوير/.test(text);
+const LANGS = { AR: "Arabic", EN: "English", FR: "French", TR: "Turkish", ES: "Spanish", DE: "German", IT: "Italian", HI: "Hindi", PT: "Portuguese", RU: "Russian", NL: "Dutch", KR: "Korean", KO: "Korean", JP: "Japanese", JA: "Japanese", FA: "Persian", UR: "Urdu" };
+const ISO = { ar: "Arabic", en: "English", fr: "French", tr: "Turkish", es: "Spanish", de: "German", it: "Italian", hi: "Hindi", pt: "Portuguese", ru: "Russian", nl: "Dutch", ko: "Korean", ja: "Japanese", fa: "Persian", ur: "Urdu" };
+// the tags cleanTitle strips from the front of a name ("4K-AR - ", "FR - ")
+function leadTags(name) {
+  let s = String(name || ""), out = "";
+  for (let i = 0; i < 3; i++) { const m = LEAD_TAG.exec(s) || LEAD_CODE.exec(s); if (!m) break; out += m[0]; s = s.slice(m[0].length); }
+  return out;
+}
+export function versionInfo(name, cat = "") {
+  const text = `${name || ""} ${cat || ""}`;
+  const tags = `${leadTags(name)} ${cat || ""}`;   // where a language code can be: not the title itself ("IT" is a film)
+  const quality = /\b(4K|UHD|2160p?)\b/i.test(text) ? "4K" : /\b(FHD|1080p?)\b/i.test(text) ? "FHD" : camIn(text) ? "CAM" : /\b(HD|720p?)\b/i.test(text) ? "HD" : /\b(SD|480p?)\b/i.test(text) ? "SD" : "";
+  const cam = camIn(text);
+  // a language: a code among the name's or category's tags ("FR - ", "4K-AR", "AR - CAM", "[EN]"), or a word for it
+  let language = "";
+  for (const t of tags.match(/(?:^|[\s[(|:-])([A-Z]{2})(?=$|[\s\])|:-])/g) || []) { const code = t.replace(/[^A-Z]/g, ""); if (LANGS[code]) { language = LANGS[code]; break; } }
+  if (!language) for (const [word, l] of [[/arabic|عربي/i, "Arabic"], [/english|اجنبي|أجنبي/i, "English"], [/french|français/i, "French"], [/turkish|تركي/i, "Turkish"]]) if (word.test(tags)) { language = l; break; }
+  const dub = /\b(dub(bed)?|vf)\b|مدبلج/i.test(text);
+  return { quality: cam ? "CAM" : quality, language, dub, cam };
+}
+export function versionLabel(v) {
+  const i = v.info || versionInfo(v.name, v.cat);
+  return [i.quality === "CAM" ? "Cinema recording" : i.quality, i.language ? `${i.language}${i.dub ? " dub" : ""}` : i.dub ? "Dubbed" : ""].filter(Boolean).join(" · ") || "Standard";
+}
+function versionScore(info, original) {
+  const own = ISO[original] || "";
+  let score = 0;
+  if (!info.language || info.language === own || (!own && info.language === "English")) score += 40;
+  else if (info.language === "English") score += 20;
+  if (info.dub) score -= 10;
+  score += { "4K": 30, FHD: 24, HD: 16, "": 14, SD: 8, CAM: -200 }[info.quality] ?? 0;
+  return score;
+}
+/* every copy of a title on your line, best first; original is TMDB's original_language ("en") */
+export async function findVersions({ type, id, title, originalTitle, year, original = "" }) {
   const L = await loadLibrary();
   const kind = type === "tv" ? "series" : "movie";
-  const exact = L.byTmdb.get(`${kind}|${id}`);
-  if (exact) return exact;
   const y = Number(year);
+  const seen = new Set(), out = [];
+  const add = (h) => { if (h && !seen.has(String(h.id))) { seen.add(String(h.id)); out.push(h); } };
+  for (const h of L.byTmdb.get(`${kind}|${id}`) || []) add(h);
   for (const name of [title, originalTitle]) {
     if (!name) continue;
-    const hits = L.byName.get(`${kind}|${norm(name)}`) || [];
-    const hit = hits.find((h) => !y || !h.year || Math.abs(Number(h.year) - y) <= 1);
-    if (hit) return hit;
+    for (const h of L.byName.get(`${kind}|${norm(name)}`) || []) if (!y || !h.year || Math.abs(Number(h.year) - y) <= 1) add(h);
   }
-  return null;
+  return out.map((h, at) => { const info = versionInfo(h.name, h.cat); return { ...h, info, label: versionLabel({ info }), score: versionScore(info, original), at }; })
+    .sort((a, b) => b.score - a.score || a.at - b.at);
 }
+export async function findOnLine(q) { return (await findVersions(q))[0] || null; }
+
+/* the copy you picked for a title last time (a stream id on this line), kept in this browser */
+const VKEY = (type, id) => `aurora-site-version:${type}:${id}`;
+export const pickedVersion = (type, id) => { try { return localStorage.getItem(VKEY(type, id)) || ""; } catch { return ""; } };
+export const pickVersion = (type, id, streamId) => { try { localStorage.setItem(VKEY(type, id), String(streamId)); } catch { /* private mode */ } };
 
 /* a series' seasons and episodes as the line has them */
 export async function lineEpisodes(seriesId) {

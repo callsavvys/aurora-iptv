@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Player from "./Player.jsx";
 import { isTV } from "./platform.js";
-import { getLine, findOnLine, lineEpisodes, streamUrl, progressKey, getProgress, saveProgress, toggleWatched } from "./line.js";
+import { getLine, findVersions, pickedVersion, pickVersion, lineEpisodes, streamUrl, progressKey, getProgress, saveProgress, toggleWatched } from "./line.js";
 import { IMG, tmdb, item } from "./tmdb.js";
 import { AddToList } from "./lists.jsx";
 import { WideCard, Scroller } from "./Home.jsx";
@@ -98,42 +98,84 @@ export default function Title() {
       .catch(() => setD({ error: true }));
   }, [type, id]);
 
-  /* Play: the title is looked for on your line (by TMDB id, else by name and
-     year); a series starts where you left off, or at its first episode */
-  const play = useCallback(async (season, episode, epName) => {
+  /* The copies of this title on your line (a 4K file, an FHD one, a dub…), best first, with the
+     one you picked last time in front: looked up once the page has loaded, for the Versions button */
+  const [versions, setVersions] = useState(null);
+  const [vOpen, setVOpen] = useState(false);
+  const query = useCallback(() => ({ type, id: Number(id), title: d.title || d.name, originalTitle: d.original_title || d.original_name, year: (d.release_date || d.first_air_date || "").slice(0, 4), original: d.original_language || "" }), [d, type, id]);
+  const ordered = useCallback((list) => {
+    const i = list.findIndex((v) => String(v.id) === pickedVersion(type, id));
+    return i > 0 ? [list[i], ...list.slice(0, i), ...list.slice(i + 1)] : list;
+  }, [type, id]);
+  useEffect(() => {
+    setVersions(null); setVOpen(false);
+    if (!d || d.error || !getLine()) return undefined;
+    let gone = false;
+    findVersions(query()).then((v) => { if (!gone) setVersions(v); }).catch(() => {});
+    return () => { gone = true; };
+  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Play: the title's copies on your line (by TMDB id, else by name and year), the one you picked
+     or the best first; a series starts where you left off, or at its first episode, from the first
+     copy that has it. opts: version (a copy's stream id, chosen now), startAt (seconds), tried (the
+     copies that failed this time: Play moves on to the next) */
+  const play = useCallback(async (season, episode, epName, opts = {}) => {
     if (!d || d.error) return;
     if (!getLine()) { setNote("Connect your IPTV line in Settings to play."); setTimeout(() => nav("/settings"), 1200); return; }
     const name = d.title || d.name;
     setNote("Finding it on your line…");
     try {
-      const hit = await findOnLine({ type, id: Number(id), title: name, originalTitle: d.original_title || d.original_name, year: (d.release_date || d.first_air_date || "").slice(0, 4) });
-      if (!hit) { setNote(`${name} is not on your line.`); return; }
+      const list = ordered(await findVersions(query()));
+      if (!list.length) { setNote(`${name} is not on your line.`); return; }
+      setVersions(list);
+      const tried = opts.tried || new Set();
+      const chosen = opts.version != null ? list.find((v) => String(v.id) === String(opts.version)) : null;
+      const candidates = [...new Set([chosen, ...list].filter(Boolean))].filter((v) => !tried.has(String(v.id)));
+      if (!candidates.length) { setNote(`None of the ${list.length} copies of ${name} on your line would play.`); return; }
+      const resumeAt = (key) => { const p = getProgress(key); return opts.startAt != null ? opts.startAt : p && p.position < p.duration - 60 ? p.position : 0; };
       if (type === "movie") {
+        const hit = candidates[0];
         const key = progressKey("movie", id);
-        const p = getProgress(key);
-        setNote("");
-        setPlayer({ src: streamUrl(hit), title: name, subtitle: "", startAt: p && p.position < p.duration - 60 ? p.position : 0, key, item: hit, meta: { type, tmdb: Number(id), imdb: d.external_ids?.imdb_id || d.imdb_id, title: name, poster: d.poster_path || "", backdrop: d.backdrop_path || "" } });
+        setNote(opts.note || "");
+        if (opts.note) setTimeout(() => setNote((now) => (now === opts.note ? "" : now)), 5000);
+        setPlayer({ src: streamUrl(hit), title: name, subtitle: "", startAt: resumeAt(key), key, item: hit, versions: list, tried, play: { opts },
+          meta: { type, tmdb: Number(id), imdb: d.external_ids?.imdb_id || d.imdb_id, title: name, poster: d.poster_path || "", backdrop: d.backdrop_path || "" } });
         return;
       }
-      const eps = await lineEpisodes(hit.id);
-      const seasonsOnLine = Object.keys(eps).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
-      if (!seasonsOnLine.length) { setNote(`Your line lists no episodes for ${name}.`); return; }
       let s = season, e = episode;
-      if (!s) { const last = JSON.parse(localStorage.getItem(`aurora-site-last:${id}`) || "null"); s = last?.s || seasonsOnLine[0]; e = last?.e || (eps[s]?.[0]?.number ?? 1); }
-      const ep = (eps[s] || []).find((x) => x.number === e);
-      if (!ep) { setNote(`Season ${s}, episode ${e} is not on your line.`); return; }
-      const key = progressKey("tv", id, s, e);
-      const p = getProgress(key);
-      const list = eps[s] || [];
-      const nextEp = list[list.findIndex((x) => x.number === e) + 1] || (eps[s + 1] || [])[0];
-      localStorage.setItem(`aurora-site-last:${id}`, JSON.stringify({ s, e }));
-      // the episode's name from TMDB, when Play or Next started it without one
-      if (!epName) epName = await tmdb(`/tv/${id}/season/${s}`).then((x) => (x.episodes || []).find((q) => q.episode_number === e)?.name || "").catch(() => "");
-      setNote("");
-      setPlayer({ src: streamUrl(hit, ep), title: name, subtitle: `S${s}E${e}${epName ? ` - ${epName}` : ""}`, startAt: p && p.position < p.duration - 60 ? p.position : 0, key, item: hit, meta: { type, tmdb: Number(id), imdb: d.external_ids?.imdb_id, season: s, episode: e, title: name, poster: d.poster_path || "", backdrop: d.backdrop_path || "" },
-        next: nextEp ? () => play(nextEp.season, nextEp.number) : null });
+      for (const hit of candidates) {
+        const eps = await lineEpisodes(hit.id);
+        const seasonsOnLine = Object.keys(eps).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
+        if (!seasonsOnLine.length) continue;
+        if (!s) { const last = JSON.parse(localStorage.getItem(`aurora-site-last:${id}`) || "null"); s = last?.s || seasonsOnLine[0]; e = last?.e || (eps[s]?.[0]?.number ?? 1); }
+        const ep = (eps[s] || []).find((x) => x.number === e);
+        if (!ep) continue;
+        const key = progressKey("tv", id, s, e);
+        const list2 = eps[s] || [];
+        const nextEp = list2[list2.findIndex((x) => x.number === e) + 1] || (eps[s + 1] || [])[0];
+        localStorage.setItem(`aurora-site-last:${id}`, JSON.stringify({ s, e }));
+        // the episode's name from TMDB, when Play or Next started it without one
+        if (!epName) epName = await tmdb(`/tv/${id}/season/${s}`).then((x) => (x.episodes || []).find((q) => q.episode_number === e)?.name || "").catch(() => "");
+        setNote(opts.note || "");
+        if (opts.note) setTimeout(() => setNote((now) => (now === opts.note ? "" : now)), 5000);
+        setPlayer({ src: streamUrl(hit, ep), title: name, subtitle: `S${s}E${e}${epName ? ` - ${epName}` : ""}`, startAt: resumeAt(key), key, item: hit, versions: list, tried, play: { s, e, epName },
+          meta: { type, tmdb: Number(id), imdb: d.external_ids?.imdb_id, season: s, episode: e, title: name, poster: d.poster_path || "", backdrop: d.backdrop_path || "" },
+          next: nextEp ? () => play(nextEp.season, nextEp.number) : null });
+        return;
+      }
+      setNote(s ? `Season ${s}, episode ${e} is not on your line.` : `Your line lists no episodes for ${name}.`);
     } catch (err) { setNote(err.message || "Your line did not answer."); }
-  }, [d, type, id, nav]);
+  }, [d, type, id, nav, query, ordered]);
+  // the player's Version page, and a copy that failed: the same film or episode from another copy, at the same place
+  const switchTo = (vid, time) => { pickVersion(type, id, vid); play(player?.play?.s, player?.play?.e, player?.play?.epName, { version: vid, startAt: time }); };
+  const failed = (time) => {
+    if (!player) return false;
+    const tried = new Set(player.tried); tried.add(String(player.item.id));
+    const next = (player.versions || []).find((v) => !tried.has(String(v.id)));
+    if (!next) return false;
+    play(player.play?.s, player.play?.e, player.play?.epName, { tried, startAt: time || undefined, note: `That copy did not play. Playing ${next.label} instead.` });
+    return true;
+  };
   // ?play=1 plays it (a watch party sends guests here, with &s=&e= for an episode)
   useEffect(() => { if (d && !d.error && search.get("play") === "1") play(Number(search.get("s")) || undefined, Number(search.get("e")) || undefined); }, [d, search.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
   const onProgress = useCallback((position, duration) => { if (player?.key) saveProgress(player.key, { position, duration }); }, [player?.key]);
@@ -190,6 +232,25 @@ export default function Title() {
               <button type="button" onClick={() => play()} className="flex items-center gap-2 rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 2.69127C5 1.93067 5.81547 1.44851 6.48192 1.81506L23.4069 11.1238C24.0977 11.5037 24.0977 12.4963 23.4069 12.8762L6.48192 22.1849C5.81546 22.5515 5 22.0693 5 21.3087V2.69127Z" /></svg>{playLabel}
               </button>
+              {versions && versions.length > 1 ? (
+                <div className="relative">
+                  <button type="button" aria-haspopup="listbox" aria-expanded={vOpen} onClick={() => setVOpen((o) => !o)} className="flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition-all duration-200 hover:border-white/25 hover:bg-white/20">
+                    {versions.length} versions
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                  {vOpen ? (
+                    <div role="listbox" aria-label="Versions" className="absolute left-0 top-12 z-30 w-72 max-w-[80vw] rounded-xl border border-white/10 bg-abyss-900/95 p-1.5 shadow-xl backdrop-blur-md">
+                      {ordered(versions).map((v, i) => (
+                        <button key={v.id} type="button" role="option" aria-selected={i === 0} onClick={() => { setVOpen(false); pickVersion(type, id, v.id); play(undefined, undefined, undefined, { version: v.id }); }}
+                          className={`flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors ${i === 0 ? "bg-white/10" : "hover:bg-white/10"}`}>
+                          <span className="text-sm font-semibold text-white">{v.label}{i === 0 ? <span className="ml-2 text-[11px] font-bold uppercase tracking-wider text-atlantic-300">Plays</span> : null}</span>
+                          <span className="truncate text-[11px] text-white/45">{v.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               <AddToList e={{ id: String(id), type, title: d.title || d.name, poster: d.poster_path ? IMG("w342", d.poster_path) : "", year: (d.release_date || d.first_air_date || "").slice(0, 4) }} className={ROUND} />
               <button type="button" aria-label="Mark as Watched" onClick={() => toggleWatched({ type, id: Number(id), title: d.title || d.name, poster: d.poster_path, year: (d.release_date || d.first_air_date || "").slice(0, 4) })} className={ROUND}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" /></svg>
@@ -242,8 +303,9 @@ export default function Title() {
           ) : null}
         </div>
       </div>
-      {note ? <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-2xl border border-white/10 bg-pagebg/95 px-4 py-3 text-sm text-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md">{note}</div> : null}
+      {note ? <div className="fixed bottom-5 left-1/2 z-[70] -translate-x-1/2 rounded-2xl border border-white/10 bg-pagebg/95 px-4 py-3 text-sm text-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md">{note}</div> : null}
       {player ? <Player key={player.src} src={player.src} title={player.title} subtitle={player.subtitle} startAt={player.startAt} onProgress={onProgress} onClose={() => { setPlayer(null); if (search.get("play")) nav(`/title/${type}/${id}`, { replace: true }); }} onNext={player.next || undefined} onEnded={() => player.next?.()} meta={player.meta}
+        versions={player.versions?.length > 1 ? { list: player.versions.map((v) => ({ id: v.id, label: v.label, name: v.name })), current: player.item.id, choose: switchTo } : undefined} onFail={failed}
         episodes={type === "tv" ? { tvId: Number(id), seasons: (d.seasons || []).filter((x) => x.season_number > 0).length || d.number_of_seasons || 1, play } : undefined} /> : null}
     </div>
   );

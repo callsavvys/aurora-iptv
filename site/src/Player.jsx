@@ -28,7 +28,10 @@ const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s
 const BTN = "inline-flex shrink-0 items-center justify-center p-1.5 text-white/80 hover:text-white sm:p-2";
 const RATIO = { "16:9": 16 / 9, "4:3": 4 / 3, "21:9": 21 / 9 };
 
-export default function Player({ src, title, subtitle, startAt = 0, onClose, onProgress, onEnded, onNext, onPrev, episodes, live: liveProp = false, meta }) {
+/* versions: the other copies of this title on your line ({ list: [{ id, label, name }], current, choose(id, time) }),
+   in the menu's Version page. onFail(time): this copy failed (an error, or stuck after the retries);
+   return true when another copy takes over, and the player shows no error. */
+export default function Player({ src, title, subtitle, startAt = 0, onClose, onProgress, onEnded, onNext, onPrev, episodes, live: liveProp = false, meta, versions, onFail }) {
   const video = useRef(null), wrap = useRef(null), hlsRef = useRef(null), hideTimer = useRef(null), audioCtx = useRef(null);
   // live: true for a channel, or "auto" to tell from the stream (no end means live)
   const [live, setLive] = useState(liveProp === true);
@@ -44,6 +47,13 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
   // a stream that stays stuck is loaded again from the same point (the time effect below)
   const [reloads, setReloads] = useState(0);
   const resume = useRef(null), srcNow = useRef(src); srcNow.current = src;
+  // a copy that fails hands over to the next one (onFail), else says so; once per copy
+  const failRef = useRef(onFail); failRef.current = onFail;
+  const failedOnce = useRef(false);
+  const fail = useCallback((msg) => {
+    if (!failedOnce.current && failRef.current?.(video.current?.currentTime || 0)) { failedOnce.current = true; return; }
+    setError(msg);
+  }, []);
   const [menu, setMenu] = useState(null);
   const [volOpen, setVolOpen] = useState(false);
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -141,7 +151,7 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
           hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => setLevel((s) => ({ ...s, current: d.level })));
           hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => setAudios({ tracks: hls.audioTracks.map((a, i) => ({ id: i, label: a.name || a.lang || `Track ${i + 1}` })), current: hls.audioTrack }));
           hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => setTracks((ts) => [...ts.filter((x) => x.kind === "file"), ...hls.subtitleTracks.map((s, i) => ({ id: `hls-${i}`, kind: "hls", index: i, label: s.name || s.lang || `Subtitles ${i + 1}` }))]));
-          hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) setError(`This stream could not be played (${d.details}).`); });
+          hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fail(`This stream could not be played (${d.details}).`); });
         } else {
           v.src = src;
           if (from) v.addEventListener("loadedmetadata", () => { v.currentTime = from; }, { once: true });
@@ -204,12 +214,12 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
           setReloads((r) => r + 1);
         } else {
           gaveUp = true;
-          setError("The stream stopped and did not come back. Close the player and press Play to try again.");
+          fail("The stream stopped and did not come back. Close the player and press Play to try again.");
         }
       }
     }, 1000);
     const ended = () => { if (!live) onProgress?.(v.duration, v.duration); if (prefs.autoplayNext) onEnded?.(); };
-    const failed = () => setError("This stream could not be played. Your line may not carry this format, or another device is using your connection.");
+    const failed = () => fail("This stream could not be played. Your line may not carry this format, or another device is using your connection.");
     const pause = () => { if (!live && v.duration) onProgress?.(v.currentTime, v.duration); };
     v.addEventListener("ended", ended); v.addEventListener("error", failed); v.addEventListener("pause", pause);
     return () => { clearInterval(watch); events.forEach((e) => v.removeEventListener(e, paint)); v.removeEventListener("ended", ended); v.removeEventListener("error", failed); v.removeEventListener("pause", pause); };
@@ -470,6 +480,7 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
               choose: (id) => { if (hlsRef.current) { hlsRef.current.currentLevel = id; setLevel({ current: id, auto: false }); } },
               setAuto: (on) => { if (hlsRef.current) { if (on) hlsRef.current.currentLevel = -1; setLevel((s) => ({ ...s, auto: on })); } } }}
             server={getLine()?.name || "Your line"}
+            versions={versions && versions.list.length > 1 ? { ...versions, choose: (vid) => { setMenu(null); versions.choose(vid, video.current?.currentTime || 0); } } : null}
             subs={{ tracks, current: sub, choose: chooseSub, toggle: (on) => chooseSub(on ? lastSub() : null),
               upload: (f) => f.text().then((txt) => addFile(f.name.replace(/\.[^.]+$/, ""), txt)), paste: (txt) => addFile("Pasted subtitles", txt),
               online, chosenOnline: tracks.find((x) => x.id === sub)?.os,

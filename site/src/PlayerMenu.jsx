@@ -102,7 +102,7 @@ export const PICTURES = ["Fit", "Fill", "Stretch", "16:9", "4:3", "21:9"];
 const FONTS = Object.keys(FONT_FAMILIES);
 const COLORS = ["#ffffff", "#80b1fa", "#e2e535", "#10B239"];
 
-export default function PlayerMenu({ view, setView, prefs, setPref, resetSubs, quality, server, subs, audio, party, live }) {
+export default function PlayerMenu({ view, setView, prefs, setPref, resetSubs, quality, server, versions, subs, audio, party, live }) {
   const file = useRef(null);
   const [paste, setPaste] = useState("");
   const partyRole = useParty((p) => p.role);
@@ -117,6 +117,20 @@ export default function PlayerMenu({ view, setView, prefs, setPref, resetSubs, q
         <Rule />
         <div className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-label-md text-white/85"><span>Automatic quality</span><Switch on={quality.auto} onChange={quality.setAuto} /></div>
         <p className="mt-2 px-3 text-[11px] font-medium leading-relaxed text-white/50">Automatic quality adapts to your connection speed. Missing a resolution? Try another <button type="button" className="text-atlantic-300" onClick={() => setView("server")}>server</button>.</p>
+      </div>
+    );
+  } else if (view === "server" && versions) {
+    // the copies of this title on your line: the label says quality and language, the line's own name underneath
+    body = (
+      <div className="flex flex-col gap-1">
+        <Back label="Version" onClick={() => setView("main")} /><Rule />
+        {versions.list.map((v) => (
+          <button key={v.id} type="button" onClick={() => versions.choose(v.id)} className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-label-md font-semibold transition-colors active:scale-[0.99] ${String(versions.current) === String(v.id) ? "bg-primary text-on-primary" : "text-white/90 hover:bg-white/10 hover:text-white"}`}>
+            <span className="flex min-w-0 flex-col"><span>{v.label}</span><span className={`truncate text-[11px] font-medium ${String(versions.current) === String(v.id) ? "opacity-70" : "text-white/45"}`}>{v.name}</span></span>
+            {String(versions.current) === String(v.id) ? I.check : null}
+          </button>
+        ))}
+        <p className="mt-2 px-3 text-[11px] font-medium leading-relaxed text-white/50">Your line has this title {versions.list.length} times. Aurora picks the best one; your choice is remembered for this title.</p>
       </div>
     );
   } else if (view === "server") {
@@ -225,7 +239,7 @@ export default function PlayerMenu({ view, setView, prefs, setPref, resetSubs, q
       <div className="flex flex-col gap-2.5">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setView("quality")} className={TILE}><div className={TILE_HEAD}><span className="rounded bg-[var(--pm-primary-20)] px-1 py-0.2 text-[9px] font-black text-atlantic-300">HQ</span><span>QUALITY</span></div><div className="mt-2 text-base font-bold tracking-tight text-white">{quality.label}</div></button>
-          <button type="button" onClick={() => setView("server")} className={TILE}><div className={TILE_HEAD}>{I.server}<span>SERVER</span></div><div className="mt-2 truncate text-base font-bold tracking-tight text-white">{server}</div></button>
+          <button type="button" onClick={() => setView("server")} className={TILE}><div className={TILE_HEAD}>{I.server}<span>{versions ? "VERSION" : "SERVER"}</span></div><div className="mt-2 truncate text-base font-bold tracking-tight text-white">{versions ? (versions.list.find((v) => String(v.id) === String(versions.current))?.label || server) : server}</div></button>
           <button type="button" onClick={() => setView("subtitles")} className={TILE}><div className={TILE_HEAD}>{I.captions("size-3.5 stroke-[2.5] text-white/80")}<span>SUBTITLES</span></div><div className="mt-2 flex items-center gap-2 text-base font-bold tracking-tight text-white"><span className="truncate">{subLabel}</span></div></button>
           <button type="button" disabled={audio.tracks.length < 2} onClick={() => setView("audio")} className={audio.tracks.length < 2 ? TILE_OFF : TILE}><div className={TILE_HEAD}>{I.volume("size-3.5 stroke-[2.5] text-white/80")}<span>AUDIO</span></div><div className="mt-2 truncate text-base font-bold tracking-tight text-white">{audio.tracks.find((a) => a.id === audio.current)?.label || "Default"}</div></button>
         </div>
