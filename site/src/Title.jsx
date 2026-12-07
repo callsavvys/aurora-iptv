@@ -187,7 +187,11 @@ export default function Title() {
   // on the TV a series' Play says which episode it starts: where you left off, else the first
   const firstSeason = Math.min(...(d.seasons || []).map((x) => x.season_number).filter((n) => n > 0), 1);
   const lastEp = type === "tv" ? (() => { try { return JSON.parse(localStorage.getItem(`aurora-site-last:${id}`) || "null"); } catch { return null; } })() : null;
-  const playLabel = type === "tv" && isTV() ? `Play S${lastEp?.s || firstSeason} E${lastEp?.e || 1}` : "Play";
+  // Play says where it starts: "Resume S2 E1" on a series you are in, "Play S1 E1" on one you have
+  // not started (on the TV too), "Resume" on a film you are partway through
+  const filmPos = type === "movie" ? getProgress(progressKey("movie", id)) : null;
+  const playLabel = type === "tv" ? (lastEp?.s ? `Resume S${lastEp.s} E${lastEp.e || 1}` : `Play S${firstSeason} E1`)
+    : filmPos && filmPos.position > 30 && filmPos.position < filmPos.duration - 60 ? "Resume" : "Play";
   const year = (d.release_date || d.first_air_date || "").slice(0, 4);
   const logos = d.images?.logos || [];
   const png = (l) => !/\.svg$/i.test(l.file_path);
@@ -229,13 +233,15 @@ export default function Title() {
               : <h1 className="mb-3 text-4xl font-black tracking-tight text-white drop-shadow-lg sm:text-5xl">{title}</h1>}
             <p className="mb-4 text-sm font-medium text-white/70">{(d.genres || []).map((g) => g.name).join(" • ")}</p>
             <div className="relative mb-4 flex items-center gap-3">
-              <button type="button" onClick={() => play()} className="flex items-center gap-2 rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
+              <button type="button" onClick={() => play()} className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 2.69127C5 1.93067 5.81547 1.44851 6.48192 1.81506L23.4069 11.1238C24.0977 11.5037 24.0977 12.4963 23.4069 12.8762L6.48192 22.1849C5.81546 22.5515 5 22.0693 5 21.3087V2.69127Z" /></svg>{playLabel}
               </button>
               {versions && versions.length > 1 ? (
                 <div>
-                  <button type="button" aria-haspopup="listbox" aria-expanded={vOpen} onClick={() => setVOpen((o) => !o)} className="flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition-all duration-200 hover:border-white/25 hover:bg-white/20">
-                    {versions.length} versions
+                  <button type="button" aria-haspopup="listbox" aria-expanded={vOpen} onClick={() => setVOpen((o) => !o)} aria-label={`${versions.length} versions`} className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 text-sm font-semibold text-white transition-all duration-200 hover:border-white/25 hover:bg-white/20 sm:px-4">
+                    {/* a phone shows the stack and the count; wider screens say "versions" */}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="sm:hidden"><path d="m12 2 10 5-10 5L2 7z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></svg>
+                    {versions.length}<span className="hidden sm:inline"> versions</span>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                   {vOpen ? (

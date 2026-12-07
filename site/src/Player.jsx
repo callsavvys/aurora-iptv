@@ -443,15 +443,21 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
   const qualityLabel = levels.length ? (level.auto ? `Auto${chosen ? ` (${chosen.height}p)` : ""}` : `${chosen?.height || ""}p`) : (video.current?.videoHeight ? `${video.current.videoHeight}p` : "Original");
   const line = note;
   // the bar's buttons in the order Settings → Playback → Your Player keeps (hidden ones left out)
-  const order = fullOrder(prefs.buttonOrder).filter((id) => !(prefs.hiddenButtons || []).includes(id));
+  // on a phone-width touch screen the bar is too narrow for everything: skip back and forward (the
+  // big buttons in the middle of the picture do it), volume (the phone's own buttons) and next
+  // episode (the countdown card and Episodes) step aside
+  const narrow = touchUI && box.w < 600;
+  const order = fullOrder(prefs.buttonOrder).filter((id) => !(prefs.hiddenButtons || []).includes(id) && !(narrow && ["rewind", "forward", "volume", "next"].includes(id)));
+  // tighter buttons on a phone-width screen, so the bar fits beside the time
+  const BTNX = narrow ? BTN.replace("p-1.5", "p-1") : BTN;
   const button = (id) => {
     switch (id) {
       case "play": return <button key={id} type="button" className="inline-flex shrink-0 items-center justify-center p-1.5 sm:p-2 text-white hover:text-atlantic-300" aria-label={t.paused ? "Play" : "Pause"} onClick={toggle}>{t.paused ? Svg.play : Svg.pause}</button>;
-      case "rewind": return live ? (onPrev ? <button key={id} type="button" className={BTN} aria-label="Previous channel" onClick={onPrev}>{Svg.prev}</button> : null)
+      case "rewind": return live ? (onPrev ? <button key={id} type="button" className={BTNX} aria-label="Previous channel" onClick={onPrev}>{Svg.prev}</button> : null)
         : <button key={id} type="button" className="hidden shrink-0 items-center justify-center p-1.5 text-white/80 hover:text-white sm:inline-flex sm:p-2" aria-label="Skip back" onClick={() => seek(-prefs.seek)}>{Svg.skipBack}</button>;
-      case "forward": return live ? (onNext ? <button key={id} type="button" className={BTN} aria-label="Next channel" onClick={onNext}>{Svg.next}</button> : null)
+      case "forward": return live ? (onNext ? <button key={id} type="button" className={BTNX} aria-label="Next channel" onClick={onNext}>{Svg.next}</button> : null)
         : <button key={id} type="button" className="hidden shrink-0 items-center justify-center p-1.5 text-white/80 hover:text-white sm:inline-flex sm:p-2" aria-label="Skip forward" onClick={() => seek(prefs.seek)}>{Svg.skipFwd}</button>;
-      case "next": return !live && onNext ? <button key={id} type="button" className={BTN} aria-label="Next episode" title="Next episode" onClick={onNext}>{Svg.next}</button> : null;
+      case "next": return !live && onNext ? <button key={id} type="button" className={BTNX} aria-label="Next episode" title="Next episode" onClick={onNext}>{Svg.next}</button> : null;
       case "volume": return (
         <div key={id} className="flex shrink-0 cursor-pointer touch-none items-center py-0" onMouseEnter={() => setVolOpen(true)} onMouseLeave={() => setVolOpen(false)}>
           <button type="button" className="px-2 text-white/80 hover:text-white" aria-label={t.muted ? "Unmute" : "Mute"} onClick={() => { video.current.muted = !video.current.muted; }}>{t.muted || t.volume === 0 ? Svg.muted : Svg.volume}</button>
@@ -461,11 +467,11 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
         </div>
       );
       case "captions": return <div key={id} className="relative"><button type="button" className={`inline-flex shrink-0 items-center justify-center p-1.5 hover:text-white sm:p-2 ${sub ? "text-atlantic-300" : "text-white/80"}`} aria-label="Captions" data-tour="player-captions" onClick={() => setMenu((m) => (m === "subtitles" ? null : "subtitles"))}>{Svg.captions}</button></div>;
-      case "episodes": return episodes && !live ? <button key={id} type="button" className={`${BTN}${menu === "episodes" ? " text-atlantic-300" : ""}`} aria-label="Episodes" onClick={() => setMenu((m) => (m === "episodes" ? null : "episodes"))}>{Svg.episodes}</button> : null;
-      case "settings": return <div key={id} className="relative"><button type="button" className={BTN} aria-label="Settings" data-tour="player-settings" onClick={() => setMenu((m) => (m ? null : "main"))}>{Svg.settings}</button></div>;
-      case "fullscreen": return <button key={id} type="button" className={BTN} aria-label="Fullscreen" onClick={full}>{Svg.full}</button>;
-      case "aspect": return <button key={id} type="button" className={BTN} aria-label={`Picture shape: ${prefs.picture}`} title={`Picture: ${prefs.picture}`} onClick={nextShape}>{Svg.aspect}</button>;
-      case "pip": return canPip ? <button key={id} type="button" className={`${BTN}${pip ? " text-atlantic-300" : ""}`} aria-label={pip ? "Exit picture in picture" : "Picture in picture"} title="Picture in picture" onClick={() => togglePip()}>{Svg.pip}</button> : null;
+      case "episodes": return episodes && !live ? <button key={id} type="button" className={`${BTNX}${menu === "episodes" ? " text-atlantic-300" : ""}`} aria-label="Episodes" onClick={() => setMenu((m) => (m === "episodes" ? null : "episodes"))}>{Svg.episodes}</button> : null;
+      case "settings": return <div key={id} className="relative"><button type="button" className={BTNX} aria-label="Settings" data-tour="player-settings" onClick={() => setMenu((m) => (m ? null : "main"))}>{Svg.settings}</button></div>;
+      case "fullscreen": return <button key={id} type="button" className={BTNX} aria-label="Fullscreen" onClick={full}>{Svg.full}</button>;
+      case "aspect": return <button key={id} type="button" className={BTNX} aria-label={`Picture shape: ${prefs.picture}`} title={`Picture: ${prefs.picture}`} onClick={nextShape}>{Svg.aspect}</button>;
+      case "pip": return canPip ? <button key={id} type="button" className={`${BTNX}${pip ? " text-atlantic-300" : ""}`} aria-label={pip ? "Exit picture in picture" : "Picture in picture"} title="Picture in picture" onClick={() => togglePip()}>{Svg.pip}</button> : null;
       default: return null;
     }
   };
