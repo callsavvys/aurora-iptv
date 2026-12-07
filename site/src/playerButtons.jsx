@@ -2,9 +2,9 @@
    them: Settings → Playback → Your Player reorders or hides them (kept in the
    player's preferences, subs.js), and the player lays its bar out the same
    way. Play to Volume sit left of the time, the rest on the right. */
-export const ORDER = ["play", "rewind", "forward", "next", "volume", "captions", "episodes", "settings", "fullscreen"];
-export const SIDE = { play: "left", rewind: "left", forward: "left", next: "left", volume: "left", captions: "right", episodes: "right", settings: "right", fullscreen: "right" };
-export const LABELS = { play: "Play / Pause", rewind: "Skip Back", forward: "Skip Forward", next: "Next Episode", volume: "Volume", captions: "Captions", episodes: "Episodes", settings: "Settings", fullscreen: "Fullscreen" };
+export const ORDER = ["play", "rewind", "forward", "next", "volume", "captions", "episodes", "aspect", "pip", "settings", "fullscreen"];
+export const SIDE = { play: "left", rewind: "left", forward: "left", next: "left", volume: "left", captions: "right", episodes: "right", aspect: "right", pip: "right", settings: "right", fullscreen: "right" };
+export const LABELS = { play: "Play / Pause", rewind: "Skip Back", forward: "Skip Forward", next: "Next Episode", volume: "Volume", captions: "Captions", episodes: "Episodes", settings: "Settings", fullscreen: "Fullscreen" , aspect: "Picture Shape", pip: "Picture in Picture" };
 /* the saved order, with any button it lacks put back after its neighbour */
 export function fullOrder(saved) {
   const out = Array.isArray(saved) ? saved.filter((b, i, a) => ORDER.includes(b) && a.indexOf(b) === i) : [];
@@ -24,6 +24,8 @@ export const Svg = {
   full: <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg>,
   next: <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5.5v13l9.5-6.5z" /><path d="M17.5 5.5h2v13h-2z" /></svg>,
   episodes: <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>,
+  aspect: <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9v-0.5a0.5 0.5 0 0 1 .5-.5H9M18 15v.5a.5.5 0 0 1-.5.5H15" /></svg>,
+  pip: <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" /><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none" /></svg>,
   prev: <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>,
 };
-export const ICON = { play: Svg.play, rewind: Svg.skipBack, forward: Svg.skipFwd, next: Svg.next, volume: Svg.volume, captions: Svg.captions, episodes: Svg.episodes, settings: Svg.settings, fullscreen: Svg.full };
+export const ICON = { play: Svg.play, rewind: Svg.skipBack, forward: Svg.skipFwd, next: Svg.next, volume: Svg.volume, captions: Svg.captions, episodes: Svg.episodes, settings: Svg.settings, fullscreen: Svg.full, aspect: Svg.aspect, pip: Svg.pip };

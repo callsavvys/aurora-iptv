@@ -178,6 +178,15 @@ async function createWindow() {
   win.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(server.origin)) event.preventDefault();
   });
+  // the new interface's picture in picture: minimising or hiding the window floats a playing video
+  // (in a small window that stays on top), and bringing the window back docks it again (Player.jsx)
+  if (useSite) {
+    const pip = (go) => { if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.__auroraPip && window.__auroraPip(${go})`, true).catch(() => {}); };
+    win.on("minimize", () => pip(true));
+    win.on("hide", () => pip(true));
+    win.on("restore", () => pip(false));
+    win.on("show", () => pip(false));
+  }
   updater = updater || createUpdater(() => mainWindow, updates);
   buildMenu(() => updater.check({ manual: true }));
   await win.loadURL(server.origin);

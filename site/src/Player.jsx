@@ -4,7 +4,7 @@ import { PartyStatus, PartyChat } from "./PartyUI.jsx";
 import { report } from "./trackers.js";
 import { getLine } from "./line.js";
 import { parseSubtitles, cueAt, loadPrefs, savePrefs, DEFAULTS, FONTS } from "./subs.js";
-import PlayerMenu from "./PlayerMenu.jsx";
+import PlayerMenu, { PICTURES } from "./PlayerMenu.jsx";
 import EpisodesPanel from "./EpisodesPanel.jsx";
 import { Svg, SIDE, fullOrder } from "./playerButtons.jsx";
 import { segments as loadSegments, subtitles as loadSubtitles, subtitleText } from "./extras.js";
@@ -82,6 +82,37 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
     if (el?.requestFullscreen) el.requestFullscreen().catch(() => v?.webkitEnterFullscreen?.());
     else v?.webkitEnterFullscreen?.();
   };
+  // the picture's shape, one press at a time: Fit, Fill, Stretch, 16:9, 4:3, 21:9 (also in Settings)
+  const nextShape = () => { const n = PICTURES[(PICTURES.indexOf(prefs.picture) + 1) % PICTURES.length]; setPref("picture", n); setNote(`Picture: ${n}`); poke(); };
+  /* picture in picture: the video in a small window of its own that stays on top of everything and
+     can be resized, while you use other apps (the browser's, the Mac's, the iPhone's) */
+  const [pip, setPip] = useState(false);
+  const canPip = !isTV() && typeof document !== "undefined" && (document.pictureInPictureEnabled || typeof HTMLVideoElement !== "undefined" && "webkitSetPresentationMode" in HTMLVideoElement.prototype);
+  const togglePip = useCallback(async (want) => {
+    const v = video.current; if (!v) return;
+    const on = !!document.pictureInPictureElement || v.webkitPresentationMode === "picture-in-picture";
+    const go = want ?? !on;
+    try {
+      if (go === on) return;
+      if (v.requestPictureInPicture && document.pictureInPictureEnabled) { if (go) await v.requestPictureInPicture(); else await document.exitPictureInPicture(); }
+      else v.webkitSetPresentationMode?.(go ? "picture-in-picture" : "inline");
+    } catch { setNote("Picture in picture is not available for this video."); }
+  }, []);
+  useEffect(() => {
+    const v = video.current; if (!v) return undefined;
+    // the iPhone floats the video on its own when you go to the Home screen while it plays
+    v.setAttribute("autopictureinpicture", ""); v.autoPictureInPicture = true;
+    const sync = () => setPip(!!document.pictureInPictureElement || v.webkitPresentationMode === "picture-in-picture");
+    v.addEventListener("enterpictureinpicture", sync); v.addEventListener("leavepictureinpicture", sync); v.addEventListener("webkitpresentationmodechanged", sync);
+    // the Mac app floats it when its window is minimised or hidden, and brings it back with the window (main.cjs)
+    window.__auroraPip = (go) => { if (!go || (!v.paused && !v.ended)) togglePip(go); };
+    return () => {
+      v.removeEventListener("enterpictureinpicture", sync); v.removeEventListener("leavepictureinpicture", sync); v.removeEventListener("webkitpresentationmodechanged", sync);
+      if (window.__auroraPip) delete window.__auroraPip;
+      if (document.pictureInPictureElement === v) document.exitPictureInPicture().catch(() => {});
+    };
+  }, [togglePip]);
+
   // Back (a phone's back button or swipe, the browser's, the remote's) closes the player and keeps
   // the page: an open player is its own step in the history, and closing it takes that step back
   const closer = useRef(onClose); closer.current = onClose;
@@ -433,6 +464,8 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
       case "episodes": return episodes && !live ? <button key={id} type="button" className={`${BTN}${menu === "episodes" ? " text-atlantic-300" : ""}`} aria-label="Episodes" onClick={() => setMenu((m) => (m === "episodes" ? null : "episodes"))}>{Svg.episodes}</button> : null;
       case "settings": return <div key={id} className="relative"><button type="button" className={BTN} aria-label="Settings" data-tour="player-settings" onClick={() => setMenu((m) => (m ? null : "main"))}>{Svg.settings}</button></div>;
       case "fullscreen": return <button key={id} type="button" className={BTN} aria-label="Fullscreen" onClick={full}>{Svg.full}</button>;
+      case "aspect": return <button key={id} type="button" className={BTN} aria-label={`Picture shape: ${prefs.picture}`} title={`Picture: ${prefs.picture}`} onClick={nextShape}>{Svg.aspect}</button>;
+      case "pip": return canPip ? <button key={id} type="button" className={`${BTN}${pip ? " text-atlantic-300" : ""}`} aria-label={pip ? "Exit picture in picture" : "Picture in picture"} title="Picture in picture" onClick={() => togglePip()}>{Svg.pip}</button> : null;
       default: return null;
     }
   };
