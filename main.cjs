@@ -144,8 +144,14 @@ function buildMenu(checkForUpdates) {
   ]));
 }
 
+/* The new interface (site/) when the build carries it (scripts/build-mac.sh puts it in
+   site-dist/), else the older one (app/). It runs on its own port: its saved data is kept
+   per address, so the older interface's stays where it was. AURORA_UI=app forces the older. */
+const SITE_DIR = path.join(__dirname, "site-dist");
+const useSite = process.env.AURORA_UI !== "app" && fs.existsSync(path.join(SITE_DIR, "index.html"));
+
 async function createWindow() {
-  server = await createAuroraServer(path.join(__dirname, "app"));
+  server = useSite ? await createAuroraServer(SITE_DIR, 41801, { site: true }) : await createAuroraServer(path.join(__dirname, "app"));
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -153,8 +159,8 @@ async function createWindow() {
     minHeight: 640,
     title: "Aurora IPTV",
     backgroundColor: nativeTheme.shouldUseDarkColors ? WINDOW_BG.dark : WINDOW_BG.light,
-    titleBarStyle: "hidden",
-    trafficLightPosition: { x: 19, y: 18 },
+    // the new interface draws its own header where the hidden title bar's buttons would sit
+    ...(useSite ? {} : { titleBarStyle: "hidden", trafficLightPosition: { x: 19, y: 18 } }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -165,13 +171,31 @@ async function createWindow() {
   });
   mainWindow = win;
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // the new interface's picture in picture (site/src/pipWindow.js): a small empty window it fills
+    // with the video and its controls, kept above every other window and on every desktop
+    if (useSite && frameName === "aurora-pip" && (url === "about:blank" || url === "")) {
+      return { action: "allow", overrideBrowserWindowOptions: { width: 480, height: 270, minWidth: 240, minHeight: 135, alwaysOnTop: true, fullscreenable: false, title: "Aurora", backgroundColor: "#000000" } };
+    }
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
+  });
+  win.webContents.on("did-create-window", (child) => {
+    child.setAlwaysOnTop(true, "floating");
+    child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   });
   win.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(server.origin)) event.preventDefault();
   });
+  // the new interface's picture in picture: minimising or hiding the window floats a playing video
+  // (in a small window that stays on top), and bringing the window back docks it again (Player.jsx)
+  if (useSite) {
+    const pip = (go) => { if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.__auroraPip && window.__auroraPip(${go})`, true).catch(() => {}); };
+    win.on("minimize", () => pip(true));
+    win.on("hide", () => pip(true));
+    win.on("restore", () => pip(false));
+    win.on("show", () => pip(false));
+  }
   updater = updater || createUpdater(() => mainWindow, updates);
   buildMenu(() => updater.check({ manual: true }));
   await win.loadURL(server.origin);
