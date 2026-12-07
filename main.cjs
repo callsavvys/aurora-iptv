@@ -171,9 +171,18 @@ async function createWindow() {
   });
   mainWindow = win;
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // the new interface's picture in picture (site/src/pipWindow.js): a small empty window it fills
+    // with the video and its controls, kept above every other window and on every desktop
+    if (useSite && frameName === "aurora-pip" && (url === "about:blank" || url === "")) {
+      return { action: "allow", overrideBrowserWindowOptions: { width: 480, height: 270, minWidth: 240, minHeight: 135, alwaysOnTop: true, fullscreenable: false, title: "Aurora", backgroundColor: "#000000" } };
+    }
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
+  });
+  win.webContents.on("did-create-window", (child) => {
+    child.setAlwaysOnTop(true, "floating");
+    child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   });
   win.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(server.origin)) event.preventDefault();

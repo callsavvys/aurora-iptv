@@ -5,6 +5,7 @@ import { report } from "./trackers.js";
 import { getLine } from "./line.js";
 import { parseSubtitles, cueAt, loadPrefs, savePrefs, DEFAULTS, FONTS } from "./subs.js";
 import PlayerMenu, { PICTURES } from "./PlayerMenu.jsx";
+import { docPipSupported, openDocPip } from "./pipWindow.js";
 import EpisodesPanel from "./EpisodesPanel.jsx";
 import { Svg, SIDE, fullOrder } from "./playerButtons.jsx";
 import { segments as loadSegments, subtitles as loadSubtitles, subtitleText } from "./extras.js";
@@ -87,9 +88,20 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
   /* picture in picture: the video in a small window of its own that stays on top of everything and
      can be resized, while you use other apps (the browser's, the Mac's, the iPhone's) */
   const [pip, setPip] = useState(false);
-  const canPip = !isTV() && typeof document !== "undefined" && (document.pictureInPictureEnabled || typeof HTMLVideoElement !== "undefined" && "webkitSetPresentationMode" in HTMLVideoElement.prototype);
+  const canPip = !isTV() && typeof document !== "undefined" && (docPipSupported() || document.pictureInPictureEnabled || typeof HTMLVideoElement !== "undefined" && "webkitSetPresentationMode" in HTMLVideoElement.prototype);
+  // our own floating window (pipWindow.js) where the browser has it: back 10, play/pause, forward 10
+  const docPip = useRef(null);
   const togglePip = useCallback(async (want) => {
     const v = video.current; if (!v) return;
+    if (docPipSupported()) {
+      if (docPip.current) { if (want !== true) docPip.current(); return; }
+      if (want === false) return;
+      try {
+        docPip.current = await openDocPip(v, { title: [titleRef.current, subtitleRef.current].filter(Boolean).join(" · "), seek: 10, onClose: () => { docPip.current = null; setPip(false); } });
+        setPip(true);
+      } catch { setNote("Picture in picture is not available here."); }
+      return;
+    }
     const on = !!document.pictureInPictureElement || v.webkitPresentationMode === "picture-in-picture";
     const go = want ?? !on;
     try {
@@ -110,8 +122,26 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
       v.removeEventListener("enterpictureinpicture", sync); v.removeEventListener("leavepictureinpicture", sync); v.removeEventListener("webkitpresentationmodechanged", sync);
       if (window.__auroraPip) delete window.__auroraPip;
       if (document.pictureInPictureElement === v) document.exitPictureInPicture().catch(() => {});
+      docPip.current?.();
     };
   }, [togglePip]);
+  const titleRef = useRef(title), subtitleRef = useRef(subtitle); titleRef.current = title; subtitleRef.current = subtitle;
+  /* the system's media controls (the Mac's Now Playing, headphones, the iPhone's lock screen and its
+     own picture in picture): play, pause, back and forward 10 seconds, and the next episode */
+  useEffect(() => {
+    const ms = typeof navigator !== "undefined" ? navigator.mediaSession : null;
+    const v = video.current; if (!ms || !v) return undefined;
+    try { ms.metadata = new window.MediaMetadata({ title: title || "", artist: subtitle || "", album: "Aurora" }); } catch { /* not supported */ }
+    const skip = (s) => { v.currentTime = Math.max(0, Number.isFinite(v.duration) ? Math.min(v.duration - 0.5, v.currentTime + s) : v.currentTime + s); };
+    const handlers = {
+      play: () => v.play().catch(() => {}), pause: () => v.pause(),
+      seekbackward: (d) => skip(-(d?.seekOffset || 10)), seekforward: (d) => skip(d?.seekOffset || 10),
+      seekto: (d) => { if (d?.seekTime != null) v.currentTime = d.seekTime; },
+      nexttrack: onNext && !live ? () => onNext() : null,
+    };
+    for (const [a, fn] of Object.entries(handlers)) { try { ms.setActionHandler(a, fn); } catch { /* not supported */ } }
+    return () => { for (const a of Object.keys(handlers)) { try { ms.setActionHandler(a, null); } catch { /* not supported */ } } };
+  }, [title, subtitle, onNext, live]);
 
   // Back (a phone's back button or swipe, the browser's, the remote's) closes the player and keeps
   // the page: an open player is its own step in the history, and closing it takes that step back
