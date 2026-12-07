@@ -160,7 +160,7 @@ export default function Title() {
         if (opts.note) setTimeout(() => setNote((now) => (now === opts.note ? "" : now)), 5000);
         setPlayer({ src: streamUrl(hit, ep), title: name, subtitle: `S${s}E${e}${epName ? ` - ${epName}` : ""}`, startAt: resumeAt(key), key, item: hit, versions: list, tried, play: { s, e, epName },
           meta: { type, tmdb: Number(id), imdb: d.external_ids?.imdb_id, season: s, episode: e, title: name, poster: d.poster_path || "", backdrop: d.backdrop_path || "" },
-          next: nextEp ? () => play(nextEp.season, nextEp.number) : null });
+          next: nextEp ? () => play(nextEp.season, nextEp.number) : null, nextLabel: nextEp ? `S${nextEp.season} E${nextEp.number}` : "" });
         return;
       }
       setNote(s ? `Season ${s}, episode ${e} is not on your line.` : `Your line lists no episodes for ${name}.`);
@@ -304,7 +304,7 @@ export default function Title() {
         </div>
       </div>
       {note ? <div className="fixed bottom-5 left-1/2 z-[70] -translate-x-1/2 rounded-2xl border border-white/10 bg-pagebg/95 px-4 py-3 text-sm text-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md">{note}</div> : null}
-      {player ? <Player key={player.src} src={player.src} title={player.title} subtitle={player.subtitle} startAt={player.startAt} onProgress={onProgress} onClose={() => { setPlayer(null); if (search.get("play")) nav(`/title/${type}/${id}`, { replace: true }); }} onNext={player.next || undefined} onEnded={() => player.next?.()} meta={player.meta}
+      {player ? <Player key={player.src} src={player.src} title={player.title} subtitle={player.subtitle} startAt={player.startAt} onProgress={onProgress} onClose={() => { setPlayer(null); if (search.get("play")) nav(`/title/${type}/${id}`, { replace: true }); }} onNext={player.next || undefined} nextLabel={player.nextLabel || ""} onEnded={() => player.next?.()} meta={player.meta}
         versions={player.versions?.length > 1 ? { list: player.versions.map((v) => ({ id: v.id, label: v.label, name: v.name })), current: player.item.id, choose: switchTo } : undefined} onFail={failed}
         episodes={type === "tv" ? { tvId: Number(id), seasons: (d.seasons || []).filter((x) => x.season_number > 0).length || d.number_of_seasons || 1, play } : undefined} /> : null}
     </div>

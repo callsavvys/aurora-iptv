@@ -31,7 +31,7 @@ const RATIO = { "16:9": 16 / 9, "4:3": 4 / 3, "21:9": 21 / 9 };
 /* versions: the other copies of this title on your line ({ list: [{ id, label, name }], current, choose(id, time) }),
    in the menu's Version page. onFail(time): this copy failed (an error, or stuck after the retries);
    return true when another copy takes over, and the player shows no error. */
-export default function Player({ src, title, subtitle, startAt = 0, onClose, onProgress, onEnded, onNext, onPrev, episodes, live: liveProp = false, meta, versions, onFail }) {
+export default function Player({ src, title, subtitle, startAt = 0, onClose, onProgress, onEnded, onNext, nextLabel = "", onPrev, episodes, live: liveProp = false, meta, versions, onFail }) {
   const video = useRef(null), wrap = useRef(null), hlsRef = useRef(null), hideTimer = useRef(null), audioCtx = useRef(null);
   // live: true for a channel, or "auto" to tell from the stream (no end means live)
   const [live, setLive] = useState(liveProp === true);
@@ -50,6 +50,7 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
   // a copy that fails hands over to the next one (onFail), else says so; once per copy
   const failRef = useRef(onFail); failRef.current = onFail;
   const failedOnce = useRef(false);
+  const nextCancelled = useRef(false);   // Cancel on the Next episode card: stay, and do not move on at the end either
   const fail = useCallback((msg) => {
     if (!failedOnce.current && failRef.current?.(video.current?.currentTime || 0)) { failedOnce.current = true; return; }
     setError(msg);
@@ -218,7 +219,7 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
         }
       }
     }, 1000);
-    const ended = () => { if (!live) onProgress?.(v.duration, v.duration); if (prefs.autoplayNext) onEnded?.(); };
+    const ended = () => { if (!live) onProgress?.(v.duration, v.duration); if (prefs.autoplayNext && !nextCancelled.current) onEnded?.(); };
     const failed = () => fail("This stream could not be played. Your line may not carry this format, or another device is using your connection.");
     const pause = () => { if (!live && v.duration) onProgress?.(v.currentTime, v.duration); };
     v.addEventListener("ended", ended); v.addEventListener("error", failed); v.addEventListener("pause", pause);
@@ -325,6 +326,27 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
   // the segment playing now, and its button: Skip Intro / Recap / Preview, or in the credits Next Episode (Skip Credits for a film)
   const seg = segs.find((g) => t.cur >= g.start && t.cur < (g.end ?? t.dur) - 0.5);
   const segLabel = !seg ? "" : seg.kind === "credits" ? (onNext ? "Next Episode" : "Skip Credits") : `Skip ${seg.kind[0].toUpperCase()}${seg.kind.slice(1)}`;
+  /* Next episode in 5, 4, 3, 2, 1, as Netflix does: from the start of the credits (the skip times),
+     or the last 10 seconds when they are not known; then the next episode. Play now and Cancel;
+     the count waits while paused. A party guest's player leaves it to the host's. */
+  const creditsAt = segs.find((g) => g.kind === "credits")?.start;
+  // whichever comes first: the credits, or 10 seconds from the end (skip times from a longer cut can put the credits past this copy's end)
+  const inWindow = t.dur > 60 && t.cur >= Math.min(creditsAt ?? Infinity, t.dur - 10);
+  const nearEnd = !!onNext && !live && prefs.autoplayNext && !(partyPhase === "in" && partyRole !== "host") && inWindow;
+  const [count, setCount] = useState(null);
+  useEffect(() => {
+    // seeking back before the credits clears a Cancel, so the card comes back there; reaching the very end does not
+    if (!inWindow) { setCount(null); nextCancelled.current = false; return; }
+    if (nearEnd && !nextCancelled.current) setCount((c) => c ?? 5);
+  }, [inWindow, nearEnd]);
+  useEffect(() => {
+    if (count == null || t.paused) return undefined;
+    if (count <= 0) { setCount(null); nextCancelled.current = true; onNext?.(); return undefined; }
+    const tick = setTimeout(() => setCount((c) => (c == null ? c : c - 1)), 1000);
+    return () => clearTimeout(tick);
+  }, [count, t.paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nextNow = () => { setCount(null); nextCancelled.current = true; onNext?.(); };
+  const nextCancel = () => { setCount(null); nextCancelled.current = true; };
   const skipSeg = () => { const v = video.current; if (!v || !seg) return; if (seg.kind === "credits" && onNext) onNext(); else v.currentTime = Math.min((seg.end ?? v.duration) || v.duration, v.duration - 0.25); poke(); };
   useEffect(() => {
     if (!prefs.autoSkip || !seg || !(prefs.autoSkipTypes || []).includes(seg.kind)) return;
@@ -426,7 +448,19 @@ export default function Player({ src, title, subtitle, startAt = 0, onClose, onP
             <video ref={video} autoPlay playsInline className="h-full w-full" style={{ objectFit: fit, transform: prefs.noBars ? "scale(1.25)" : "none", transformOrigin: "50% 50%", transition: "transform 250ms ease-out", filter: filter || undefined }} />
           </div>
         </div>
-        {segLabel ? <button type="button" onClick={(e) => { e.stopPropagation(); skipSeg(); }} className={`absolute right-4 z-20 rounded-md border border-white/30 bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition-[bottom,background-color,color] duration-200 hover:bg-white hover:text-black sm:right-8 ${visible ? "bottom-28" : "bottom-8"}`}>{segLabel}</button> : null}
+        {count != null ? (
+          <div role="dialog" aria-label="Next episode" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+            className={`absolute right-4 z-30 w-64 rounded-xl border border-white/15 bg-black/75 p-4 text-white shadow-xl backdrop-blur-md transition-[bottom] duration-200 sm:right-8 ${visible ? "bottom-28" : "bottom-8"}`}>
+            <p className="text-xs font-semibold uppercase tracking-wider text-white/60">Next episode{nextLabel ? ` · ${nextLabel}` : ""}</p>
+            <p className="mt-1 text-lg font-bold" aria-live="polite">Starts in <span className="tabular-nums text-atlantic-300">{count}</span></p>
+            <div className="mt-3 h-1 overflow-hidden rounded bg-white/15"><div className="h-full bg-atlantic-400 transition-[width] duration-1000 ease-linear" style={{ width: `${(count / 5) * 100}%` }} /></div>
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={nextNow} className="flex-1 rounded-md bg-white px-3 py-2 text-sm font-bold text-black transition-colors hover:bg-atlantic-300">Play now</button>
+              <button type="button" onClick={nextCancel} className="rounded-md border border-white/30 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10">Cancel</button>
+            </div>
+          </div>
+        ) : null}
+        {segLabel && count == null ? <button type="button" onClick={(e) => { e.stopPropagation(); skipSeg(); }} className={`absolute right-4 z-20 rounded-md border border-white/30 bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition-[bottom,background-color,color] duration-200 hover:bg-white hover:text-black sm:right-8 ${visible ? "bottom-28" : "bottom-8"}`}>{segLabel}</button> : null}
         {/* centred by its box, not by a transform: the spin's own transform would undo that and swing it sideways */}
         {t.waiting && !error && !(touchUI && visible && !menu) ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-atlantic-400" /></div> : null}
         {touchUI && !error ? (
