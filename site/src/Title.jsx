@@ -13,7 +13,7 @@ import { WideCard, Scroller } from "./Home.jsx";
    (a series), the cast and More Like This. */
 
 const OMDB = __OMDB_KEY__;
-const ROUND = "flex h-10 w-10 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 border-white/15 bg-white/10 text-white hover:border-white/25 hover:bg-white/20";
+const ROUND = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 border-white/15 bg-white/10 text-white hover:border-white/25 hover:bg-white/20";
 const BADGE = "inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-1 text-sm font-semibold text-white transition-colors hover:border-white/25 hover:bg-white/[0.12]";
 const money = (n) => (n ? `$${Number(n).toLocaleString("en-US")}` : "");
 const runtime = (m) => (m ? `${Math.floor(m / 60) ? `${Math.floor(m / 60)}h ` : ""}${m % 60}m` : "");
@@ -232,8 +232,8 @@ export default function Title() {
             {logo ? <img src={IMG("w500", logo.file_path)} alt={title} className="mb-3 max-h-28 max-w-full object-contain drop-shadow-lg" />
               : <h1 className="mb-3 text-4xl font-black tracking-tight text-white drop-shadow-lg sm:text-5xl">{title}</h1>}
             <p className="mb-4 text-sm font-medium text-white/70">{(d.genres || []).map((g) => g.name).join(" • ")}</p>
-            <div className="relative mb-4 flex items-center gap-3">
-              <button type="button" onClick={() => play()} className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
+            <div className="relative mb-4 flex items-center gap-2 sm:gap-3">
+              <button type="button" onClick={() => play()} className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-atlantic-300 to-atlantic-500 px-4 sm:px-6 py-2.5 text-sm font-bold text-abyss-950 shadow-[0_8px_24px_-6px_rgba(30,203,236,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-6px_rgba(30,203,236,0.7)] active:translate-y-0">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 2.69127C5 1.93067 5.81547 1.44851 6.48192 1.81506L23.4069 11.1238C24.0977 11.5037 24.0977 12.4963 23.4069 12.8762L6.48192 22.1849C5.81546 22.5515 5 22.0693 5 21.3087V2.69127Z" /></svg>{playLabel}
               </button>
               {versions && versions.length > 1 ? (
